@@ -11,7 +11,9 @@ async function main(): Promise<void> {
   logger.info("Starting lovable-mcp-toolkit", {
     projectPath: config.projectPath,
     readOnly: config.readOnly,
-    enableMutations: config.enableMutations
+    enableMutations: config.enableMutations,
+    lovableBaseUrl: config.lovable.baseUrl,
+    authMode: config.lovable.cookie ? (config.lovable.bearerToken ? "cookie+bearer" : "cookie") : (config.lovable.bearerToken ? "bearer" : "none")
   });
 
   await startServer(config);

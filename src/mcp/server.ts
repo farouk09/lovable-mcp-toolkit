@@ -33,6 +33,17 @@ import {
   resourcesSnapshot,
   validateBuildPrompt
 } from "../analyzers/toolkit.js";
+import {
+  apiGetOnline,
+  apiPostOnline,
+  authStatus,
+  fetchDashboardSnapshot,
+  getProjectOnline,
+  getWorkspaceOnline,
+  listProjectsOnline,
+  listWorkspacesOnline,
+  searchProjectsOnline
+} from "../lovable/account.js";
 
 function asText(data: unknown) {
   return {
@@ -60,7 +71,17 @@ const TOOL_DEFS = [
   { name: "lovable_parse_share_url", description: "Parse a lovable build/share URL.", inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"], additionalProperties: false } },
   { name: "lovable_generate_patch_from_diff", description: "Generate a structured patch artifact from a diff string.", inputSchema: { type: "object", properties: { diff: { type: "string" }, instructions: { type: "string" } }, required: ["diff"], additionalProperties: false } },
   { name: "lovable_generate_pr_summary", description: "Generate PR title/body from changes.", inputSchema: { type: "object", properties: { title: { type: "string" }, description: { type: "string" }, changes: { type: "array", items: { type: "string" } } }, additionalProperties: false } },
-  { name: "lovable_export_analysis_report", description: "Export a consolidated analysis report.", inputSchema: { type: "object", properties: {}, additionalProperties: false } }
+  { name: "lovable_export_analysis_report", description: "Export a consolidated analysis report.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+
+  { name: "lovable_auth_status", description: "Check whether Lovable account authentication is active.", inputSchema: { type: "object", properties: { baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, additionalProperties: false } },
+  { name: "lovable_fetch_dashboard_snapshot", description: "Fetch and parse Lovable dashboard/projects HTML snapshot.", inputSchema: { type: "object", properties: { path: { type: "string" }, baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, additionalProperties: false } },
+  { name: "lovable_list_projects_online", description: "List projects from your online Lovable account/workspaces.", inputSchema: { type: "object", properties: { baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, additionalProperties: false } },
+  { name: "lovable_list_workspaces_online", description: "List workspaces from your online Lovable account.", inputSchema: { type: "object", properties: { baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, additionalProperties: false } },
+  { name: "lovable_search_projects_online", description: "Search online Lovable projects by id, slug, name, or url.", inputSchema: { type: "object", properties: { query: { type: "string" }, baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, required: ["query"], additionalProperties: false } },
+  { name: "lovable_get_project_online", description: "Get one online project by id or slug.", inputSchema: { type: "object", properties: { idOrSlug: { type: "string" }, baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, required: ["idOrSlug"], additionalProperties: false } },
+  { name: "lovable_get_workspace_online", description: "Get one online workspace by id or slug.", inputSchema: { type: "object", properties: { idOrSlug: { type: "string" }, baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, required: ["idOrSlug"], additionalProperties: false } },
+  { name: "lovable_api_get_online", description: "Raw authenticated GET request to Lovable (same-origin only).", inputSchema: { type: "object", properties: { path: { type: "string" }, baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, required: ["path"], additionalProperties: false } },
+  { name: "lovable_api_post_online", description: "Raw authenticated POST request to Lovable (same-origin only, mutation-gated).", inputSchema: { type: "object", properties: { path: { type: "string" }, body: {}, baseUrl: { type: "string" }, cookie: { type: "string" }, bearerToken: { type: "string" } }, required: ["path"], additionalProperties: false } }
 ] as const;
 
 const RESOURCE_DEFS = [
@@ -82,9 +103,17 @@ function mutationGuard(config: ToolkitConfig): void {
   ensureMutationAllowed(config.readOnly, config.enableMutations);
 }
 
+function onlineAuthArgs(args: Record<string, unknown>): { baseUrl?: string; cookie?: string; bearerToken?: string } {
+  return {
+    baseUrl: typeof args.baseUrl === "string" ? args.baseUrl : undefined,
+    cookie: typeof args.cookie === "string" ? args.cookie : undefined,
+    bearerToken: typeof args.bearerToken === "string" ? args.bearerToken : undefined
+  };
+}
+
 export async function startServer(config: ToolkitConfig): Promise<void> {
   const server = new Server(
-    { name: "lovable-mcp-toolkit", version: "0.1.0" },
+    { name: "lovable-mcp-toolkit", version: "0.2.0" },
     { capabilities: { tools: {}, resources: {}, prompts: {} } }
   );
 
@@ -141,6 +170,27 @@ export async function startServer(config: ToolkitConfig): Promise<void> {
         }));
       case "lovable_export_analysis_report":
         return asText(exportAnalysisReport(base));
+
+      case "lovable_auth_status":
+        return asText(await authStatus(config, onlineAuthArgs(args)));
+      case "lovable_fetch_dashboard_snapshot":
+        return asText(await fetchDashboardSnapshot(config, { ...onlineAuthArgs(args), path: args.path ? String(args.path) : undefined }));
+      case "lovable_list_projects_online":
+        return asText(await listProjectsOnline(config, onlineAuthArgs(args)));
+      case "lovable_list_workspaces_online":
+        return asText(await listWorkspacesOnline(config, onlineAuthArgs(args)));
+      case "lovable_search_projects_online":
+        return asText(await searchProjectsOnline(config, { ...onlineAuthArgs(args), query: String(args.query ?? "") }));
+      case "lovable_get_project_online":
+        return asText(await getProjectOnline(config, { ...onlineAuthArgs(args), idOrSlug: String(args.idOrSlug ?? "") }));
+      case "lovable_get_workspace_online":
+        return asText(await getWorkspaceOnline(config, { ...onlineAuthArgs(args), idOrSlug: String(args.idOrSlug ?? "") }));
+      case "lovable_api_get_online":
+        return asText(await apiGetOnline(config, { ...onlineAuthArgs(args), path: String(args.path ?? "") }));
+      case "lovable_api_post_online":
+        mutationGuard(config);
+        return asText(await apiPostOnline(config, { ...onlineAuthArgs(args), path: String(args.path ?? ""), body: args.body }));
+
       default:
         throw new Error(`Unknown tool: ${name}`);
     }
